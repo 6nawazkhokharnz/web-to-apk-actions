@@ -1,1 +1,81 @@
+name: Build HTML to APK
 
+on:
+  workflow_dispatch:
+    inputs:
+      app_name:
+        description: "ایپ کا نام"
+        required: true
+        default: "MyWebApp"
+      package_name:
+        description: "پیکج نیم (مثال: com.example.webapp)"
+        required: true
+        default: "com.example.webapp"
+      start_page:
+        description: "شروعاتی فائل"
+        required: true
+        default: "index.html"
+      bundle_url:
+        description: "ZIP فائل کا ڈاؤن لوڈ لنک (اختیاری)"
+        required: false
+        default: ""
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare web assets
+        run: |
+          mkdir -p webview-template/app/src/main/assets/web
+          if [ -n "${{ inputs.bundle_url }}" ]; then
+            curl -L "${{ inputs.bundle_url }}" -o /tmp/bundle.zip
+            unzip -o /tmp/bundle.zip -d webview-template/app/src/main/assets/web
+          else
+            cp -r web-bundle/* webview-template/app/src/main/assets/web/
+          fi
+
+      - name: Apply app name and package name
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          app_name = "${{ inputs.app_name }}"
+          pkg = "${{ inputs.package_name }}"
+          start_page = "${{ inputs.start_page }}"
+
+          manifest = Path("webview-template/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              txt = manifest.read_text(encoding="utf-8")
+              txt = txt.replace("__APP_NAME__", app_name).replace("__PACKAGE_NAME__", pkg)
+              manifest.write_text(txt, encoding="utf-8")
+
+          strings_xml = Path("webview-template/app/src/main/res/values/strings.xml")
+          if strings_xml.exists():
+              txt = strings_xml.read_text(encoding="utf-8")
+              txt = txt.replace("__APP_NAME__", app_name)
+              strings_xml.write_text(txt, encoding="utf-8")
+
+          cfg = Path("webview-template/app/src/main/assets/config.json")
+          cfg.write_text(f'{{"startPage": "{start_page}"}}', encoding="utf-8")
+          EOF
+
+      - name: Build Debug APK
+        working-directory: webview-template
+        run: chmod +x ./gradlew && ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.app_name }}-apk
+          path: webview-template/app/build/outputs/apk/debug/*.apk

@@ -85,3 +85,5 @@ jobs:
         with:
           name: ${{ inputs.app_name }}-apk
           path: webview-template/app/build/outputs/apk/debug/*.apk
+concurrency:
+  
